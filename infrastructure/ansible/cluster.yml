@@ -1,0 +1,56 @@
+- hosts: all
+  become: yes
+
+  gather_facts: no
+
+  tasks:
+
+    - name: Wait for SSH
+      wait_for_connection:
+        timeout: 300
+
+    - name: Gather facts
+      setup:
+
+    - name: Install required packages
+      apt:
+        name:
+          - curl
+          - apt-transport-https
+        state: present
+        update_cache: yes
+
+    - name: Install Docker
+      shell: curl -fsSL https://get.docker.com | sh
+
+
+- hosts: master
+  become: yes
+
+  tasks:
+
+    - name: Install k3s server
+      shell: |
+        curl -sfL https://get.k3s.io | sh -
+
+    - name: Read node token
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: node_token
+
+    - name: Save token
+      set_fact:
+        k3s_token: "{{ node_token['content'] | b64decode | trim }}"
+
+
+- hosts: worker
+  become: yes
+
+  tasks:
+
+    - name: Join worker to cluster
+      shell: |
+        curl -sfL https://get.k3s.io | \
+        K3S_URL=https://{{ hostvars[groups['master'][0]]['inventory_hostname'] }}:6443 \
+        K3S_TOKEN={{ hostvars[groups['master'][0]]['k3s_token'] }} \
+        sh -
